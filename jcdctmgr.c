@@ -1089,32 +1089,29 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
           dc_delta = dc_candidate[k][bi] - *last_dc_val;
 
           /* Derive number of suffix bits */
-          bits = 0;
           dc_delta = abs(dc_delta);
-          while (dc_delta) {
-            dc_delta >>= 1;
-            bits++;
-          }
+          bits = JPEG_NBITS(dc_delta);
           cost = bits + dctbl->ehufsi[bits] + dc_candidate_dist;
           accumulated_dc_cost[k][0] = cost;
           dc_cost_backtrack[k][0] = -1;
         } else {
+          float min_cost = 0;
+          int min_l = 0;
+
           for (l = 0; l < dc_trellis_candidates; l++) {
             dc_delta = dc_candidate[k][bi] - dc_candidate[l][bi-1];
 
             /* Derive number of suffix bits */
-            bits = 0;
             dc_delta = abs(dc_delta);
-            while (dc_delta) {
-              dc_delta >>= 1;
-              bits++;
-            }
+            bits = JPEG_NBITS(dc_delta);
             cost = bits + dctbl->ehufsi[bits] + dc_candidate_dist + accumulated_dc_cost[l][bi-1];
-            if (l == 0 || cost < accumulated_dc_cost[k][bi]) {
-              accumulated_dc_cost[k][bi] = cost;
-              dc_cost_backtrack[k][bi] = l;
+            if (l == 0 || cost < min_cost) {
+              min_cost = cost;
+              min_l = l;
             }
           }
+          accumulated_dc_cost[k][bi] = min_cost;
+          dc_cost_backtrack[k][bi] = min_l;
         }
       }
     }
