@@ -1051,6 +1051,7 @@ jinit_c_master_control(j_compress_ptr cinfo, boolean transcode_only)
   master->pub.finish_pass = finish_pass_master;
   master->pub.is_last_pass = FALSE;
   master->pub.call_pass_startup = FALSE;
+  master->pub.block_order = jpeg_natural_order;
 
   if (cinfo->scan_info != NULL) {
 #ifdef NEED_SCAN_SCRIPT

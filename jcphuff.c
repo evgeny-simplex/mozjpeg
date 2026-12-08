@@ -681,7 +681,8 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
 #endif
 
   /* Prepare data */
-  entropy->AC_first_prepare(MCU_data[0][0], jpeg_natural_order + cinfo->Ss,
+  entropy->AC_first_prepare(MCU_data[0][0],
+                            cinfo->master->block_order + cinfo->Ss,
                             Sl, Al, values, bits);
 
   zerobits = bits[0];
@@ -952,7 +953,8 @@ encode_mcu_AC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
 
   /* Prepare data */
   EOBPTR = absvalues +
-    entropy->AC_refine_prepare(MCU_data[0][0], jpeg_natural_order + cinfo->Ss,
+    entropy->AC_refine_prepare(MCU_data[0][0],
+                               cinfo->master->block_order + cinfo->Ss,
                                Sl, Al, absvalues, bits);
 
   /* Encode the AC coefficients per section G.1.2.3, fig. G.7 */
