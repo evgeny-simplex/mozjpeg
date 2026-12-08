@@ -942,6 +942,8 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
   float accumulated_zero_dist[DCTSIZE2];
   float accumulated_cost[DCTSIZE2];
   int run_start[DCTSIZE2];
+  int run_starts[DCTSIZE2];
+  int num_run_starts;
   int bi;
   float best_cost;
   int last_coeff_idx; /* position of last nonzero coefficient */
@@ -1118,6 +1120,8 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
     }
 
     /* Do AC coefficients */
+    run_starts[0] = Ss-1;
+    num_run_starts = 1;
     for (i = Ss; i <= Se; i++) {
       int z = jpeg_natural_order[i];
 
@@ -1128,6 +1132,7 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
       int candidate_bits[16];
       float candidate_dist[16];
       int num_candidates;
+      int r;
       int qval;
       
       accumulated_zero_dist[i] = x * x * lambda * lambda_tbl[z] + accumulated_zero_dist[i-1];
@@ -1154,11 +1159,9 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
       
       accumulated_cost[i] = 1e38;
       
-      for (j = Ss-1; j < i; j++) {
-        int zz = jpeg_natural_order[j];
-        if (j != Ss-1 && coef_blocks[bi][zz] == 0)
-          continue;
-        
+      for (r = 0; r < num_run_starts; r++) {
+        j = run_starts[r];
+
         zero_run = i - 1 - j;
         if ((zero_run >> 4) && actbl->ehufsi[0xf0] == 0)
           continue;
@@ -1182,8 +1185,11 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
           }
         }
       }
+
+      if (coef_blocks[bi][z] != 0)
+        run_starts[num_run_starts++] = i;
     }
-    
+
     last_coeff_idx = Ss-1;
     best_cost = accumulated_zero_dist[Se] + actbl->ehufsi[0];
     cost_all_zeros = accumulated_zero_dist[Se];
