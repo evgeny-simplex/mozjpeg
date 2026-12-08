@@ -557,6 +557,13 @@ compress_output(j_compress_ptr cinfo, _JSAMPIMAGE input_buf)
   /* Loop to process one whole iMCU row */
   for (yoffset = coef->MCU_vert_offset; yoffset < coef->MCU_rows_per_iMCU_row;
        yoffset++) {
+    if (cinfo->comps_in_scan == 1 && cinfo->entropy->encode_blocks) {
+      (*cinfo->entropy->encode_blocks) (cinfo,
+                                        buffer[0][yoffset] + coef->mcu_ctr,
+                                        cinfo->MCUs_per_row - coef->mcu_ctr);
+      coef->mcu_ctr = 0;
+      continue;
+    }
     for (MCU_col_num = coef->mcu_ctr; MCU_col_num < cinfo->MCUs_per_row;
          MCU_col_num++) {
       /* Construct list of pointers to DCT blocks belonging to this MCU */

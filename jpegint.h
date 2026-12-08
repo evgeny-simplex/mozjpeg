@@ -268,6 +268,8 @@ struct jpeg_entropy_encoder {
 
   /* Lossy mode */
   boolean (*encode_mcu) (j_compress_ptr cinfo, JBLOCKROW *MCU_data);
+  void (*encode_blocks) (j_compress_ptr cinfo, JBLOCKROW blocks,
+                         JDIMENSION num_blocks);
   /* Lossless mode */
   JDIMENSION (*encode_mcus) (j_compress_ptr cinfo, JDIFFIMAGE diff_buf,
                              JDIMENSION MCU_row_num, JDIMENSION MCU_col_num,
