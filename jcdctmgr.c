@@ -944,6 +944,7 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
   int run_start[DCTSIZE2];
   int run_starts[DCTSIZE2];
   int num_run_starts;
+  int n;
   int bi;
   float best_cost;
   int last_coeff_idx; /* position of last nonzero coefficient */
@@ -1191,37 +1192,33 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
     best_cost = accumulated_zero_dist[Se] + actbl->ehufsi[0];
     cost_all_zeros = accumulated_zero_dist[Se];
     best_cost_skip = cost_all_zeros;
-    
-    for (i = Ss; i <= Se; i++) {
-      int z = jpeg_natural_order[i];
-      if (coef_blocks[bi][z] != 0) {
-        float cost = accumulated_cost[i] + accumulated_zero_dist[Se] - accumulated_zero_dist[i];
-        float cost_wo_eob = cost;
-        
-        if (i < Se)
-          cost += actbl->ehufsi[0];
-        
-        if (cost < best_cost) {
-          best_cost = cost;
-          last_coeff_idx = i;
-          best_cost_skip = cost_wo_eob;
-        }
+
+    for (n = 1; n < num_run_starts; n++) {
+      float cost, cost_wo_eob;
+
+      i = run_starts[n];
+      cost = accumulated_cost[i] + accumulated_zero_dist[Se] - accumulated_zero_dist[i];
+      cost_wo_eob = cost;
+
+      if (i < Se)
+        cost += actbl->ehufsi[0];
+
+      if (cost < best_cost) {
+        best_cost = cost;
+        last_coeff_idx = i;
+        best_cost_skip = cost_wo_eob;
       }
     }
-    
+
     has_eob = (last_coeff_idx < Se) + (last_coeff_idx == Ss-1);
-    
+
     /* Zero out coefficients that are part of runs */
-    i = Se;
-    while (i >= Ss)
-    {
-      while (i > last_coeff_idx) {
-        int z = jpeg_natural_order[i];
-        coef_blocks[bi][z] = 0;
-        i--;
-      }
-      last_coeff_idx = run_start[i];
-      i--;
+    for (n = num_run_starts - 1; n >= 1; n--) {
+      i = run_starts[n];
+      if (i == last_coeff_idx)
+        last_coeff_idx = run_start[i];
+      else
+        coef_blocks[bi][jpeg_natural_order[i]] = 0;
     }
     
     if (cinfo->master->trellis_eob_opt) {
