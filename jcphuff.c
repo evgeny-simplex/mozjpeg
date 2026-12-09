@@ -102,6 +102,38 @@ typedef struct {
 
 typedef phuff_entropy_encoder *phuff_entropy_ptr;
 
+#ifdef __wasm_simd128__
+#define ZIGZAG_LANE(lanes, lane, k)  ((lanes) >> (lane) & 1 ? 1ULL << (k) : 0)
+#define ZIGZAG_BITS(lanes, k0, k1, k2, k3, k4, k5, k6, k7) \
+  (ZIGZAG_LANE(lanes, 0, k0) | ZIGZAG_LANE(lanes, 1, k1) | \
+   ZIGZAG_LANE(lanes, 2, k2) | ZIGZAG_LANE(lanes, 3, k3) | \
+   ZIGZAG_LANE(lanes, 4, k4) | ZIGZAG_LANE(lanes, 5, k5) | \
+   ZIGZAG_LANE(lanes, 6, k6) | ZIGZAG_LANE(lanes, 7, k7))
+#define ZIGZAG_4(lanes, ...) \
+  ZIGZAG_BITS(lanes, __VA_ARGS__), ZIGZAG_BITS((lanes) + 1, __VA_ARGS__), \
+  ZIGZAG_BITS((lanes) + 2, __VA_ARGS__), ZIGZAG_BITS((lanes) + 3, __VA_ARGS__)
+#define ZIGZAG_16(lanes, ...) \
+  ZIGZAG_4(lanes, __VA_ARGS__), ZIGZAG_4((lanes) + 4, __VA_ARGS__), \
+  ZIGZAG_4((lanes) + 8, __VA_ARGS__), ZIGZAG_4((lanes) + 12, __VA_ARGS__)
+#define ZIGZAG_64(lanes, ...) \
+  ZIGZAG_16(lanes, __VA_ARGS__), ZIGZAG_16((lanes) + 16, __VA_ARGS__), \
+  ZIGZAG_16((lanes) + 32, __VA_ARGS__), ZIGZAG_16((lanes) + 48, __VA_ARGS__)
+#define ZIGZAG_ROW(...) \
+  ZIGZAG_64(0, __VA_ARGS__), ZIGZAG_64(64, __VA_ARGS__), \
+  ZIGZAG_64(128, __VA_ARGS__), ZIGZAG_64(192, __VA_ARGS__)
+
+static const unsigned long long zigzag_bits[DCTSIZE * 256] = {
+  ZIGZAG_ROW(0, 1, 5, 6, 14, 15, 27, 28),
+  ZIGZAG_ROW(2, 4, 7, 13, 16, 26, 29, 42),
+  ZIGZAG_ROW(3, 8, 12, 17, 25, 30, 41, 43),
+  ZIGZAG_ROW(9, 11, 18, 24, 31, 40, 44, 53),
+  ZIGZAG_ROW(10, 19, 23, 32, 39, 45, 52, 54),
+  ZIGZAG_ROW(20, 22, 33, 38, 46, 51, 55, 60),
+  ZIGZAG_ROW(21, 34, 37, 47, 50, 56, 59, 61),
+  ZIGZAG_ROW(35, 36, 48, 49, 57, 58, 62, 63)
+};
+#endif
+
 /* MAX_CORR_BITS is the number of bits the AC refinement correction-bit
  * buffer can hold.  Larger sizes may slightly improve compression, but
  * 1000 is already well into the realm of overkill.
@@ -868,6 +900,19 @@ nonzero_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
     }
     return (mask >> cinfo->Ss) & ((1ULL << Sl) - 1);
   }
+  if (cinfo->master->block_order == jpeg_natural_order) {
+    unsigned long long mask = 0;
+    int v;
+
+    for (v = 0; v < DCTSIZE; v++) {
+      const v128_t coefs = wasm_v128_load(block + DCTSIZE * v);
+      const v128_t zero = wasm_i16x8_eq(
+        wasm_u16x8_shr(wasm_i16x8_abs(coefs), cinfo->Al), wasm_i16x8_splat(0));
+
+      mask |= zigzag_bits[256 * v + (~wasm_i16x8_bitmask(zero) & 0xFF)];
+    }
+    return (mask >> cinfo->Ss) & ((1ULL << Sl) - 1);
+  }
 #endif
   entropy->AC_first_prepare(block, cinfo->master->block_order + cinfo->Ss,
                             Sl, cinfo->Al, values, bits);
@@ -1298,6 +1343,25 @@ nonzero_AC_refine(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
         wasm_i16x8_eq(absolute, wasm_i16x8_splat(0))) & 0xFF) << (DCTSIZE * v);
       ones |= (unsigned long long)wasm_i16x8_bitmask(
         wasm_i16x8_eq(absolute, wasm_i16x8_splat(1))) << (DCTSIZE * v);
+    }
+    ones = (ones >> cinfo->Ss) & band;
+    *eob = ones ? 63 - __builtin_clzll(ones) : 0;
+    return (nonzero >> cinfo->Ss) & band;
+  }
+  if (cinfo->master->block_order == jpeg_natural_order) {
+    const unsigned long long band = (1ULL << Sl) - 1;
+    unsigned long long nonzero = 0, ones = 0;
+    int v;
+
+    for (v = 0; v < DCTSIZE; v++) {
+      const v128_t absolute =
+        wasm_u16x8_shr(wasm_i16x8_abs(wasm_v128_load(block + DCTSIZE * v)),
+                       cinfo->Al);
+
+      nonzero |= zigzag_bits[256 * v + (~wasm_i16x8_bitmask(
+        wasm_i16x8_eq(absolute, wasm_i16x8_splat(0))) & 0xFF)];
+      ones |= zigzag_bits[256 * v + wasm_i16x8_bitmask(
+        wasm_i16x8_eq(absolute, wasm_i16x8_splat(1)))];
     }
     ones = (ones >> cinfo->Ss) & band;
     *eob = ones ? 63 - __builtin_clzll(ones) : 0;
