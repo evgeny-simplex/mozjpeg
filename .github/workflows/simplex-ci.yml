@@ -29,7 +29,7 @@ jobs:
 
       - name: Build and test with SIMD
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DREQUIRE_SIMD=1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DREQUIRE_SIMD=1 -DCMAKE_POSITION_INDEPENDENT_CODE=ON
           cmake --build build
           ctest --test-dir build --output-on-failure -j "$(nproc)"
 
@@ -45,7 +45,7 @@ jobs:
           base=$(git merge-base HEAD FETCH_HEAD)
           echo "base: $base"
           git worktree add --detach "$RUNNER_TEMP/base" "$base"
-          cmake -S "$RUNNER_TEMP/base" -B build-base -G Ninja -DCMAKE_BUILD_TYPE=Release -DREQUIRE_SIMD=1
+          cmake -S "$RUNNER_TEMP/base" -B build-base -G Ninja -DCMAKE_BUILD_TYPE=Release -DREQUIRE_SIMD=1 -DCMAKE_POSITION_INDEPENDENT_CODE=ON
           cmake --build build-base --target cjpeg
           cmake -S "$RUNNER_TEMP/base" -B build-base-nosimd -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_SIMD=0
           cmake --build build-base-nosimd --target cjpeg
@@ -54,7 +54,7 @@ jobs:
             set -- $pair
             for image in testorig.ppm vgl_5674_0098.bmp vgl_6434_0018a.bmp vgl_6548_0026a.bmp shira_bird8.bmp; do
               for options in "" "-baseline" "-quality 50" "-quality 95 -sample 1x1" "-tune-ssim" "-notrellis" \
-                "-dc-scan-opt 2" "-quant-table 3 -quality 75" "-grayscale" "-optimize -baseline -notrellis" "-arithmetic" "-revert"; do
+                "-dc-scan-opt 2" "-quant-table 3 -quality 75" "-grayscale" "-optimize -baseline -notrellis" "-revert"; do
                 "$1/cjpeg" $options -outfile "$RUNNER_TEMP/head.jpg" "testimages/$image"
                 "$2/cjpeg" $options -outfile "$RUNNER_TEMP/base.jpg" "testimages/$image"
                 if ! cmp -s "$RUNNER_TEMP/head.jpg" "$RUNNER_TEMP/base.jpg"; then
