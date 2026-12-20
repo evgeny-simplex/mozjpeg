@@ -928,6 +928,7 @@ jinit_arith_encoder(j_compress_ptr cinfo)
                                 sizeof(arith_entropy_encoder));
   cinfo->entropy = (struct jpeg_entropy_encoder *)entropy;
   entropy->pub.start_pass = start_pass;
+  entropy->pub.encode_blocks = NULL;
   entropy->pub.finish_pass = finish_pass;
 
   /* Mark tables unallocated */

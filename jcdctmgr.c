@@ -942,6 +942,9 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
   float accumulated_zero_dist[DCTSIZE2];
   float accumulated_cost[DCTSIZE2];
   int run_start[DCTSIZE2];
+  int run_starts[DCTSIZE2];
+  int num_run_starts;
+  int n;
   int bi;
   float best_cost;
   int last_coeff_idx; /* position of last nonzero coefficient */
@@ -1087,37 +1090,36 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
           dc_delta = dc_candidate[k][bi] - *last_dc_val;
 
           /* Derive number of suffix bits */
-          bits = 0;
           dc_delta = abs(dc_delta);
-          while (dc_delta) {
-            dc_delta >>= 1;
-            bits++;
-          }
+          bits = JPEG_NBITS(dc_delta);
           cost = bits + dctbl->ehufsi[bits] + dc_candidate_dist;
           accumulated_dc_cost[k][0] = cost;
           dc_cost_backtrack[k][0] = -1;
         } else {
+          float min_cost = 0;
+          int min_l = 0;
+
           for (l = 0; l < dc_trellis_candidates; l++) {
             dc_delta = dc_candidate[k][bi] - dc_candidate[l][bi-1];
 
             /* Derive number of suffix bits */
-            bits = 0;
             dc_delta = abs(dc_delta);
-            while (dc_delta) {
-              dc_delta >>= 1;
-              bits++;
-            }
+            bits = JPEG_NBITS(dc_delta);
             cost = bits + dctbl->ehufsi[bits] + dc_candidate_dist + accumulated_dc_cost[l][bi-1];
-            if (l == 0 || cost < accumulated_dc_cost[k][bi]) {
-              accumulated_dc_cost[k][bi] = cost;
-              dc_cost_backtrack[k][bi] = l;
+            if (l == 0 || cost < min_cost) {
+              min_cost = cost;
+              min_l = l;
             }
           }
+          accumulated_dc_cost[k][bi] = min_cost;
+          dc_cost_backtrack[k][bi] = min_l;
         }
       }
     }
 
     /* Do AC coefficients */
+    run_starts[0] = Ss-1;
+    num_run_starts = 1;
     for (i = Ss; i <= Se; i++) {
       int z = jpeg_natural_order[i];
 
@@ -1128,6 +1130,7 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
       int candidate_bits[16];
       float candidate_dist[16];
       int num_candidates;
+      int r;
       int qval;
       
       accumulated_zero_dist[i] = x * x * lambda * lambda_tbl[z] + accumulated_zero_dist[i-1];
@@ -1154,11 +1157,9 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
       
       accumulated_cost[i] = 1e38;
       
-      for (j = Ss-1; j < i; j++) {
-        int zz = jpeg_natural_order[j];
-        if (j != Ss-1 && coef_blocks[bi][zz] == 0)
-          continue;
-        
+      for (r = 0; r < num_run_starts; r++) {
+        j = run_starts[r];
+
         zero_run = i - 1 - j;
         if ((zero_run >> 4) && actbl->ehufsi[0xf0] == 0)
           continue;
@@ -1182,43 +1183,42 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
           }
         }
       }
+
+      if (coef_blocks[bi][z] != 0)
+        run_starts[num_run_starts++] = i;
     }
-    
+
     last_coeff_idx = Ss-1;
     best_cost = accumulated_zero_dist[Se] + actbl->ehufsi[0];
     cost_all_zeros = accumulated_zero_dist[Se];
     best_cost_skip = cost_all_zeros;
-    
-    for (i = Ss; i <= Se; i++) {
-      int z = jpeg_natural_order[i];
-      if (coef_blocks[bi][z] != 0) {
-        float cost = accumulated_cost[i] + accumulated_zero_dist[Se] - accumulated_zero_dist[i];
-        float cost_wo_eob = cost;
-        
-        if (i < Se)
-          cost += actbl->ehufsi[0];
-        
-        if (cost < best_cost) {
-          best_cost = cost;
-          last_coeff_idx = i;
-          best_cost_skip = cost_wo_eob;
-        }
+
+    for (n = 1; n < num_run_starts; n++) {
+      float cost, cost_wo_eob;
+
+      i = run_starts[n];
+      cost = accumulated_cost[i] + accumulated_zero_dist[Se] - accumulated_zero_dist[i];
+      cost_wo_eob = cost;
+
+      if (i < Se)
+        cost += actbl->ehufsi[0];
+
+      if (cost < best_cost) {
+        best_cost = cost;
+        last_coeff_idx = i;
+        best_cost_skip = cost_wo_eob;
       }
     }
-    
+
     has_eob = (last_coeff_idx < Se) + (last_coeff_idx == Ss-1);
-    
+
     /* Zero out coefficients that are part of runs */
-    i = Se;
-    while (i >= Ss)
-    {
-      while (i > last_coeff_idx) {
-        int z = jpeg_natural_order[i];
-        coef_blocks[bi][z] = 0;
-        i--;
-      }
-      last_coeff_idx = run_start[i];
-      i--;
+    for (n = num_run_starts - 1; n >= 1; n--) {
+      i = run_starts[n];
+      if (i == last_coeff_idx)
+        last_coeff_idx = run_start[i];
+      else
+        coef_blocks[bi][jpeg_natural_order[i]] = 0;
     }
     
     if (cinfo->master->trellis_eob_opt) {

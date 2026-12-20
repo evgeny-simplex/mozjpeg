@@ -99,6 +99,38 @@ start_iMCU_row(j_compress_ptr cinfo)
 }
 
 
+#ifdef FULL_COEF_BUFFER_SUPPORTED
+
+LOCAL(void)
+store_blocks_in_zigzag_order(j_compress_ptr cinfo)
+{
+  my_coef_ptr coef = (my_coef_ptr)cinfo->coef;
+  JDIMENSION row, col, rows, cols;
+  JBLOCKARRAY buffer;
+  JCOEF zigzag[DCTSIZE2];
+  int ci, k;
+
+  for (ci = 0; ci < cinfo->num_components; ci++) {
+    rows = (JDIMENSION)jround_up((long)cinfo->comp_info[ci].height_in_blocks,
+                                 (long)cinfo->comp_info[ci].v_samp_factor);
+    cols = (JDIMENSION)jround_up((long)cinfo->comp_info[ci].width_in_blocks,
+                                 (long)cinfo->comp_info[ci].h_samp_factor);
+    for (row = 0; row < rows; row++) {
+      buffer = (*cinfo->mem->access_virt_barray)
+        ((j_common_ptr)cinfo, coef->whole_image[ci], row, (JDIMENSION)1, TRUE);
+      for (col = 0; col < cols; col++) {
+        for (k = 0; k < DCTSIZE2; k++)
+          zigzag[k] = buffer[0][col][jpeg_natural_order[k]];
+        memcpy(buffer[0][col], zigzag, sizeof(zigzag));
+      }
+    }
+  }
+  cinfo->master->block_order = jpeg_identity_order;
+}
+
+#endif
+
+
 /*
  * Initialize for a processing pass.
  */
@@ -126,6 +158,10 @@ start_pass_coef(j_compress_ptr cinfo, J_BUF_MODE pass_mode)
   case JBUF_CRANK_DEST:
     if (coef->whole_image[0] == NULL)
       ERREXIT(cinfo, JERR_BAD_BUFFER_MODE);
+    if (cinfo->progressive_mode && !cinfo->arith_code &&
+        !cinfo->master->trellis_passes &&
+        cinfo->master->block_order == jpeg_natural_order)
+      store_blocks_in_zigzag_order(cinfo);
     coef->pub._compress_data = compress_output;
     break;
 #endif
@@ -521,6 +557,13 @@ compress_output(j_compress_ptr cinfo, _JSAMPIMAGE input_buf)
   /* Loop to process one whole iMCU row */
   for (yoffset = coef->MCU_vert_offset; yoffset < coef->MCU_rows_per_iMCU_row;
        yoffset++) {
+    if (cinfo->comps_in_scan == 1 && cinfo->entropy->encode_blocks) {
+      (*cinfo->entropy->encode_blocks) (cinfo,
+                                        buffer[0][yoffset] + coef->mcu_ctr,
+                                        cinfo->MCUs_per_row - coef->mcu_ctr);
+      coef->mcu_ctr = 0;
+      continue;
+    }
     for (MCU_col_num = coef->mcu_ctr; MCU_col_num < cinfo->MCUs_per_row;
          MCU_col_num++) {
       /* Construct list of pointers to DCT blocks belonging to this MCU */

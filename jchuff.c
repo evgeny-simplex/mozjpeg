@@ -1166,6 +1166,7 @@ jinit_huff_encoder(j_compress_ptr cinfo)
                                 sizeof(huff_entropy_encoder));
   cinfo->entropy = (struct jpeg_entropy_encoder *)entropy;
   entropy->pub.start_pass = start_pass_huff;
+  entropy->pub.encode_blocks = NULL;
 
   /* Mark tables unallocated */
   for (i = 0; i < NUM_HUFF_TBLS; i++) {
